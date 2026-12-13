@@ -258,3 +258,36 @@ describe('repeated transcripts (Safari)', () => {
     expect(a.summary().mistakes).toBe(0);
   });
 });
+
+describe('tap a word to read it again while the mic keeps running', () => {
+  // what useRecitation does: results go through freshPart; a tap moves the cursor and skips all heard so far
+  const run = (steps: ([string, boolean] | ['tap', number])[]) => {
+    const a = new RecitationAligner(words(1, 2), { mode: 'reading' });
+    let session: string[] = [];
+    let last: string[] = [];
+    for (const st of steps) {
+      if (st[0] === 'tap') { a.moveTo(st[1] as number); session = last; continue; }
+      const [t, fin] = st as [string, boolean];
+      const r = freshPart(session, t, fin);
+      session = r.session;
+      last = tokenize(t);
+      a.process(r.fresh, fin);
+    }
+    return a;
+  };
+  it('Safari (each result repeats the whole session)', () => {
+    const a = run([['الحمد لله', true], ['الحمد لله سبحان', false], ['tap', 2], ['الحمد لله سبحان رب', false], ['الحمد لله سبحان رب العالمين', true]]);
+    expect(a.state.words[2].status).toBe('correct');
+    expect(a.done).toBe(true);
+  });
+  it('Chrome (each phrase on its own)', () => {
+    const a = run([['الحمد لله', true], ['سبحان', false], ['tap', 2], ['سبحان رب', false], ['سبحان رب العالمين', true]]);
+    expect(a.state.words[2].status).toBe('correct');
+    expect(a.done).toBe(true);
+  });
+  it('going back to an earlier word does not re-count what was said before the tap', () => {
+    const a = run([['الحمد لله رب', false], ['tap', 0], ['الحمد لله رب الحمد', false], ['الحمد لله رب الحمد لله رب العالمين', true]]);
+    expect(a.done).toBe(true);
+    expect(a.state.words.every((w) => w.status === 'correct')).toBe(true);
+  });
+});

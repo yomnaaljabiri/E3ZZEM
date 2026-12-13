@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { AlignerState, AlignMode, RecitationAligner } from './align';
 import { makeRecognizer, Recognizer, RecognizerErrorCode, RecognizerId } from './recognizers';
-import { foldPlain } from './normalize';
+import { foldPlain, tokenize } from './normalize';
 import { freshPart } from './transcript';
 
 export type Phase = 'idle' | 'starting' | 'listening' | 'paused' | 'error' | 'done';
@@ -34,9 +34,10 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   const lastError = useRef<RecognizerErrorCode | null>(null);
   // words this engine session already sent as final: some browsers (Safari) repeat them at the start of every later result
   const sessionWords = useRef<string[]>([]);
-  // each engine session gets a number; events from an older session (e.g. after a tap to re-read) are ignored
+  // every word of the latest result of this session (interim included), to skip them after a tap to re-read
+  const lastWords = useRef<string[]>([]);
+  // each engine session gets a number; events from an older session are ignored
   const gen = useRef(0);
-  const engine = useRef<(() => void) | null>(null);
   const [view, setView] = useState<AlignerState>(aligner.current.state);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<RecognizerErrorCode | null>(null);
@@ -99,6 +100,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
       const from = aligner.current.state.cursor;
       const my = ++gen.current;
       sessionWords.current = [];
+      lastWords.current = [];
       // some engines (e.g. a browser without access to its speech service) never start and never fail
       clearTimeout(startTimer.current);
       startTimer.current = setTimeout(() => {
@@ -123,6 +125,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
           // drop what this session already finalised if the engine repeats it at the start
           const { fresh, session } = freshPart(sessionWords.current, e.transcript, e.isFinal);
           sessionWords.current = session;
+          lastWords.current = tokenize(e.transcript);
           setHeard(fresh);
           let st = aligner.current.process(fresh, e.isFinal);
           // an interim result that already reaches the end with every word right is committed at once:
@@ -162,7 +165,6 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
         contextualStrings: Array.from(new Set(aligner.current.expected.slice(from, from + 60).map(foldPlain))),
       });
     };
-    engine.current = startEngine;
     startEngine();
   }, [key, provider]);
 
@@ -191,23 +193,17 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     pause,
     resume: begin,
     /**
-     * Go back to a word and recite from there. While listening, the engine starts a fresh session,
-     * so words said before the tap are not counted again from the new place.
+     * Go back to a word and recite from there. The mic keeps running (restarting it on a tap is what
+     * Safari refuses); instead, everything it heard up to the tap is skipped, so those words are
+     * not counted again from the new place.
      */
     retryFrom: (i: number) => {
       aligner.current.moveTo(i);
+      if (want.current) sessionWords.current = lastWords.current;
       refresh();
       setLastFeedback({ type: 'retry', index: i });
       setHeard('');
       if (phase === 'done') setPhase('paused');
-      if (want.current && engine.current) {
-        gen.current++; // drop whatever the old session still sends
-        clearTimeout(restartTimer.current);
-        clearTimeout(startTimer.current);
-        rec.current.abort();
-        const run = engine.current;
-        restartTimer.current = setTimeout(() => want.current && run(), RESTART_MS);
-      }
     },
     /** is the mic on (or starting)? */
     listening: () => want.current,
