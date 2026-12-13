@@ -10,11 +10,16 @@
 //                Android: the app hears the tap while its process is alive and applies it.
 //                A tap made while the Android app process is not running cannot be read back
 //                (expo-widgets has no read API on Android) and is replaced at the next sync.
+//
+// expo-widgets is native only and is missing from Expo Go: importing it there crashes the app
+// at start. So it is loaded lazily, and only when its native module exists.
 import { AppState, Platform } from 'react-native';
-import { addUserInteractionListener } from 'expo-widgets';
+import { requireOptionalNativeModule } from 'expo';
+import type { Widget } from 'expo-widgets';
 import { useApp, computeCurrentDay } from '../store/useApp';
-import { HabitsWidget } from './HabitsWidget';
 import { HABITS_WIDGET, type HabitsWidgetProps } from './habitsWidget.types';
+
+let HabitsWidget: Widget<HabitsWidgetProps> | null = null;
 
 type S = ReturnType<typeof useApp.getState>;
 
@@ -71,8 +76,17 @@ const pushSoon = () => { if (timer) clearTimeout(timer); timer = setTimeout(push
 
 /** Call once at app start (root layout). No-op on web. */
 export function startHabitsWidgetSync() {
-  if (started || !HabitsWidget) return;
+  if (started || Platform.OS === 'web') return;
   started = true;
+  if (!requireOptionalNativeModule('ExpoWidgets')) return; // Expo Go: no widgets
+  let addUserInteractionListener: typeof import('expo-widgets').addUserInteractionListener;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy: native only
+    HabitsWidget = require('./HabitsWidget').HabitsWidget;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy: native only
+    addUserInteractionListener = require('expo-widgets').addUserInteractionListener;
+  } catch (e: any) { console.warn('[widget:load]', e?.message ?? e); return; }
+  if (!HabitsWidget) return;
   const sync = async () => { await pullFromWidget(); push(); };
   sync();
   AppState.addEventListener('change', (st) => { if (st === 'active') sync(); });
