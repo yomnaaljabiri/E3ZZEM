@@ -34,6 +34,9 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   const lastError = useRef<RecognizerErrorCode | null>(null);
   // words this engine session already sent as final: some browsers (Safari) repeat them at the start of every later result
   const sessionWords = useRef<string[]>([]);
+  // each engine session gets a number; events from an older session (e.g. after a tap to re-read) are ignored
+  const gen = useRef(0);
+  const engine = useRef<(() => void) | null>(null);
   const [view, setView] = useState<AlignerState>(aligner.current.state);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<RecognizerErrorCode | null>(null);
@@ -94,6 +97,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     };
     const startEngine = () => {
       const from = aligner.current.state.cursor;
+      const my = ++gen.current;
       sessionWords.current = [];
       // some engines (e.g. a browser without access to its speech service) never start and never fail
       clearTimeout(startTimer.current);
@@ -107,8 +111,8 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
         restartSoon();
       }, 8000);
       r.start((e) => {
-        // events from a recogniser that was replaced (provider switch) are ignored
-        if (rec.current !== r) return;
+        // events from a recogniser that was replaced (provider switch) or an older session are ignored
+        if (rec.current !== r || gen.current !== my) return;
         if (e.type !== 'start' && e.type !== 'end') clearTimeout(startTimer.current);
         if (e.type === 'start') { clearTimeout(startTimer.current); firstStart = false; setPhase('listening'); armSilence(); }
         if (e.type === 'speech') { failures.current = 0; setInterrupted(false); armSilence(); }
@@ -158,6 +162,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
         contextualStrings: Array.from(new Set(aligner.current.expected.slice(from, from + 60).map(foldPlain))),
       });
     };
+    engine.current = startEngine;
     startEngine();
   }, [key, provider]);
 
@@ -185,8 +190,27 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     start: begin,
     pause,
     resume: begin,
-    /** go back to a word and recite from there */
-    retryFrom: (i: number) => { aligner.current.moveTo(i); refresh(); if (phase === 'done') setPhase('paused'); },
+    /**
+     * Go back to a word and recite from there. While listening, the engine starts a fresh session,
+     * so words said before the tap are not counted again from the new place.
+     */
+    retryFrom: (i: number) => {
+      aligner.current.moveTo(i);
+      refresh();
+      setLastFeedback({ type: 'retry', index: i });
+      setHeard('');
+      if (phase === 'done') setPhase('paused');
+      if (want.current && engine.current) {
+        gen.current++; // drop whatever the old session still sends
+        clearTimeout(restartTimer.current);
+        clearTimeout(startTimer.current);
+        rec.current.abort();
+        const run = engine.current;
+        restartTimer.current = setTimeout(() => want.current && run(), RESTART_MS);
+      }
+    },
+    /** is the mic on (or starting)? */
+    listening: () => want.current,
     /** clear a span (a verse) and recite it again */
     repeat: (from: number, to: number) => { aligner.current.resetRange(from, to); refresh(); if (phase === 'done') setPhase('paused'); },
     restart: () => { pause(); aligner.current = new RecitationAligner(expected, { mode }); refresh(); setPhase('idle'); setHeard(''); setLastFeedback(null); },

@@ -30,6 +30,7 @@ export function feedbackText(ev: AlignEvent | null, words: string[], ar: boolean
   switch (ev.type) {
     case 'wrong': return { tone: 'bad', text: mode === 'memorization' ? (ar ? `سمعت «${ev.heard}» وليست هي. حاول مرة أخرى، الكلمة ما زالت مخفية.` : `I heard «${ev.heard}», that isn't it. Try again; the word stays hidden.`) : (ar ? `سمعت «${ev.heard}» بدل ${w(ev.index)}. أعِدها.${tries(ev.left)}` : `I heard «${ev.heard}» instead of ${w(ev.index)}. Say it again.${tries(ev.left)}`) };
     case 'uncertain': return { tone: 'warn', text: ar ? `لم أتأكد من ${w(ev.index)}. أعِدها بوضوح.${tries(ev.left)}` : `I wasn't sure about ${w(ev.index)}. Say it again clearly.${tries(ev.left)}` };
+    case 'retry': return { tone: 'ok', text: mode === 'memorization' ? (ar ? 'سمّع الكلمة من جديد 🎙️' : 'Recite the word again 🎙️') : (ar ? `اقرأ ${w(ev.index)} من جديد 🎙️` : `Read ${w(ev.index)} again 🎙️`) };
     case 'missed': return { tone: 'bad', text: ar ? `${w(ev.index)} ما زبطت، علّمتها بالأحمر. كمّل، وبتقدر ترجعلها بالضغط عليها.` : `${w(ev.index)} didn't work out; it's marked red. Keep going, and tap it to go back any time.` };
     case 'skipped': return { tone: 'warn', text: ar ? `تجاوزتَ ${ev.indexes.length === 1 ? 'كلمة' : `${ev.indexes.length} كلمات`}. هي مظللة، ارجع لها متى شئت.` : `You skipped ${ev.indexes.length} word${ev.indexes.length > 1 ? 's' : ''}. They're marked; go back any time.` };
     case 'repeat': return { tone: 'ok', text: ar ? 'كرّرتَ كلمة، لا بأس.' : 'You repeated a word, no problem.' };

@@ -244,7 +244,13 @@ export default function ReadSession() {
               </Card>
             ) : null}
             <View onLayout={(e) => { flowTop.current = e.nativeEvent.layout.y; }}>
-              <WordFlow ayahs={flow} states={rc.view.words} cursor={cur} mode="reading" onPressWord={(i) => rc.retryFrom(i)} onWordLayout={(i, y) => { wordY.current[i] = y; }} />
+              <WordFlow ayahs={flow} states={rc.view.words} cursor={cur} mode="reading" onPressWord={(i) => {
+                // tap a word to read it again: the mic switches on by itself if it was off
+                haptic();
+                stopAudio();
+                rc.retryFrom(i);
+                if (!rc.listening()) rc.start();
+              }} onWordLayout={(i, y) => { wordY.current[i] = y; }} />
             </View>
           </ScrollView>
           <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: insets.bottom + 12, paddingTop: 12, paddingHorizontal: 16, backgroundColor: 'rgba(255,253,247,0.97)', borderTopWidth: 1, borderColor: th.border, gap: 10 }}>

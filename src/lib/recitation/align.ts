@@ -43,7 +43,9 @@ export type AlignEvent =
   | { type: 'repeat'; index: number }
   | { type: 'wrong'; index: number; heard: string; left?: number }
   | { type: 'uncertain'; index: number; heard: string; score: number; left?: number }
-  | { type: 'missed'; index: number };
+  | { type: 'missed'; index: number }
+  /** the reader tapped a word to read it again */
+  | { type: 'retry'; index: number };
 
 export type AlignerOptions = {
   mode: AlignMode;
