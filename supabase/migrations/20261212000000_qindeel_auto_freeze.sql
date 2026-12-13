@@ -1,4 +1,4 @@
--- Qindeel: fourth migration. Streak freezes are used automatically (same rule as src/lib/streak.ts):
+-- E3ZZEM: fourth migration. Streak freezes are used automatically (same rule as src/lib/streak.ts):
 -- when a day ends without its level being completed, one freeze is spent on it (at most 2 frozen
 -- days in a row); with no freeze left the streak goes back to 0.
 

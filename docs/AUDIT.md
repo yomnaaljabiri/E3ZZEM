@@ -1,4 +1,6 @@
-# Qindeel: implementation audit (start of the autonomous session, 2026-12-10)
+# E3ZZEM: implementation audit (start of the autonomous session, 2026-12-10)
+
+> Historical record, written when the app was still called Qindeel. Several features listed here (tafsir, personal goals, the silent reader, cheers) were removed later; see the README for the current app.
 
 This was taken by reading every file under `src/` and `supabase/` before any changes. It describes what existed at that point.
 
@@ -11,7 +13,7 @@ This was taken by reading every file under `src/` and `supabase/` before any cha
 - Roadmap (circle nodes with a two-segment goal ring), day page, Mushaf reader (alquran.cloud Uthmani), and a basic memorize view that hides a verse on tap.
 - Habits with a 30-day grid. Personal goals.
 - Prayer times from AlAdhan, local notifications (native only), and the Jordan Awqaf method as the default.
-- Light Qindeel theme, Arabic RTL, and English.
+- Light theme, Arabic RTL, and English.
 
 ## Partially implemented
 - **Supabase**: the client exists and is used only when `EXPO_PUBLIC_SUPABASE_*` are set. Onboarding signs up and signs in. `sync.ts` writes the profile, plan, tasks, reflection, settings, privacy and moments to the backend. **Nothing is read back.** Login does not restore data.

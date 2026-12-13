@@ -1,4 +1,4 @@
-# ما يحتاجه قنديل من خارج الكود
+# ما يحتاجه E3ZZEM من خارج الكود
 
 The app runs fully without any of these, in a labelled demo mode on one device.
 Each item below switches on one real capability. **No keys are in the repository.**

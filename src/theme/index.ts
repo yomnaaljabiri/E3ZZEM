@@ -60,7 +60,7 @@ export function useTheme(): Theme {
   return lightTheme;
 }
 
-const qindeel = {
+const appFonts = {
   regular: 'ReadexPro_400Regular',
   medium: 'ReadexPro_500Medium',
   semibold: 'ReadexPro_600SemiBold',
@@ -68,7 +68,7 @@ const qindeel = {
   heavy: 'BalooBhaijaan2_800ExtraBold', // display headings
 };
 export const fonts = {
-  en: qindeel,
-  ar: qindeel,
+  en: appFonts,
+  ar: appFonts,
   quran: 'AmiriQuran_400Regular',
 };

@@ -1,4 +1,4 @@
--- WIRD — Supabase schema, RLS, XP ledger and photo expiry
+-- E3ZZEM — Supabase schema, RLS, XP ledger and photo expiry
 -- Run with: supabase db push   (or paste into the SQL editor)
 
 create extension if not exists pgcrypto;

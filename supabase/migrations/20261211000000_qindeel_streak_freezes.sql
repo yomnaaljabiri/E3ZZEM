@@ -1,4 +1,4 @@
--- Qindeel: third migration. Streak freezes become a ledger (same rules as src/lib/streak.ts).
+-- E3ZZEM: third migration. Streak freezes become a ledger (same rules as src/lib/streak.ts).
 --  • a completed level adds one point; rest and frozen days keep the chain but add nothing
 --  • one freeze is earned for every 4 completed levels in a row
 --  • a user holds at most 2 freezes

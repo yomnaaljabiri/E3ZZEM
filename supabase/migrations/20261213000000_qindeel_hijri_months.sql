@@ -1,4 +1,4 @@
--- Qindeel: fifth migration. The journey is every Hijri month, not only Ramadan.
+-- E3ZZEM: fifth migration. The journey is every Hijri month, not only Ramadan.
 --
 -- quran_plans.ramadan_start keeps its name but now means "day 1 of the current Hijri month",
 -- and month_length (29 or 30) says how long that month is. Day numbers (ramadan_day) stay

@@ -19,6 +19,7 @@ import { contactHashes } from '../lib/contacts';
 
 // Saved state lives under the app's new name; saves made under the old name are read once and moved.
 const STORE_KEY = 'e3zzem-state-v1';
+// Saves from when the app was called Qindeel are moved to the new key on first read.
 const OLD_STORE_KEY = 'qindeel-state-v1';
 const renamedStorage = {
   getItem: async (name: string) => {

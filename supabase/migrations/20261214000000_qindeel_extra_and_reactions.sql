@@ -1,4 +1,4 @@
--- Qindeel: sixth migration.
+-- E3ZZEM: sixth migration.
 -- 1. Extra pages / verses: after a day's level is complete, every page read or verse memorized
 --    beyond the plan earns bonus XP. The client writes one daily_tasks row per extra unit
 --    (task_key 'extra:reading:<page>' or 'extra:memo:<surah>:<ayah>'); grant_task_xp mints the

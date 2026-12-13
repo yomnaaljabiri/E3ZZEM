@@ -1,4 +1,4 @@
--- Qindeel: second migration (backward compatible with 20261208000000_wird_schema.sql)
+-- E3ZZEM: second migration (backward compatible with 20261208000000_wird_schema.sql)
 -- • closes RLS gaps found in the audit (client-writable streaks, open profile reads,
 --   unchecked moment audiences, future-day completions)
 -- • adds: progress snapshot sync, close friends, invite-code redemption, friend request
