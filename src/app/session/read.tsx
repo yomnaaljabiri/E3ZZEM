@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { Platform, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -7,7 +7,7 @@ import { fonts, palette, useTheme } from '../../theme';
 import { useT, toArabicDigits } from '../../i18n';
 import { useApp } from '../../store/useApp';
 import { pageOf } from '../../lib/plan';
-import { getAyah, getPageAyahs, juzOfGlobal, splitWords } from '../../lib/quranText';
+import { ayahAudioUrl, getAyah, getPageAyahs, juzOfGlobal, splitWords } from '../../lib/quranText';
 import { versesToCorrect } from '../../lib/recitation/corrections';
 import { SURAHS } from '../../data/surahs';
 import { useRecitation } from '../../lib/recitation/useRecitation';
@@ -64,6 +64,43 @@ export default function ReadSession() {
   }, [pageFlow, fixKey]);
   const expected = useMemo(() => flow.flatMap((f) => f.words), [flow]);
   const rc = useRecitation(expected, 'reading', provider);
+
+  // Listen: the reciter (Settings) reads from the current verse to the end of the page.
+  // The mic is paused meanwhile, so it doesn't follow the reciter's voice.
+  const player = useRef<any>(null);
+  const [playing, setPlaying] = useState<number | null>(null); // index in `flow` of the verse being played
+  const [audioErr, setAudioErr] = useState(false);
+  const stopAudio = () => {
+    try { player.current?.remove?.(); } catch { /* ignore */ }
+    player.current = null;
+    setPlaying(null);
+  };
+  const playFrom = async (i: number) => {
+    const a = flow[i];
+    if (!a) { stopAudio(); return; }
+    try {
+      const audio = require('expo-audio');
+      // phones: play through the speaker even after the mic was used, and in silent mode
+      if (Platform.OS !== 'web') await audio.setAudioModeAsync?.({ playsInSilentMode: true, allowsRecording: false });
+      try { player.current?.remove?.(); } catch { /* ignore */ }
+      const p = audio.createAudioPlayer(ayahAudioUrl(getAyah(a.surah, a.ayah).global, s.settings.recitation.reciter));
+      player.current = p;
+      p.setPlaybackRate?.(s.settings.recitation.playbackRate);
+      p.addListener?.('playbackStatusUpdate', (st: any) => { if (st?.didJustFinish && player.current === p) playFrom(i + 1); });
+      setPlaying(i);
+      setAudioErr(false);
+      p.play();
+    } catch { stopAudio(); setAudioErr(true); }
+  };
+  const listen = () => {
+    if (playing !== null) { stopAudio(); return; }
+    rc.pause();
+    haptic();
+    playFrom(Math.max(0, flow.indexOf(curAyah)));
+  };
+  // the mic takes over from the reciter
+  const startMic = () => { stopAudio(); rc.start(); };
+  useEffect(() => stopAudio, [flow]);
 
   function makeResult() {
     const sm = rc.aligner.summary();
@@ -215,19 +252,28 @@ export default function ReadSession() {
               <View style={{ gap: 8 }}>
                 <T v="small" c={th.danger}>{errorText(rc.error, ar)}</T>
                 <Row gap={8} style={{ flexWrap: 'wrap' }}>
-                  <Button small icon="refresh-cw" title={ar ? 'حاول مجدداً' : 'Try again'} onPress={rc.start} />
+                  <Button small icon="refresh-cw" title={ar ? 'حاول مجدداً' : 'Try again'} onPress={startMic} />
                 </Row>
               </View>
+            ) : playing !== null ? (
+              <T v="small" center c={palette.goldText}>{ar ? `🔊 عم تسمع الآية ${toArabicDigits(flow[playing]?.ayah ?? 0)} · اضغط «إيقاف» أو المايك لترجع تقرأ` : `🔊 Playing verse ${flow[playing]?.ayah} · tap Stop or the mic to read again`}</T>
+            ) : audioErr ? (
+              <T v="small" center c={th.danger}>{ar ? 'ما قدرنا نشغّل التلاوة. تأكد من الإنترنت.' : "Couldn't play the recitation. Check your connection."}</T>
             ) : fb ? (
               <T v="small" center c={fb.tone === 'bad' ? '#A8443C' : fb.tone === 'warn' ? palette.goldText : th.success}>{fb.text}</T>
             ) : null}
-            <MicStatus phase={rc.phase} heard={rc.heard} showHeard={s.settings.recitation.showHeard} interrupted={rc.interrupted} resumeWord={expected[cur]} />
+            {playing === null ? <MicStatus phase={rc.phase} heard={rc.heard} showHeard={s.settings.recitation.showHeard} interrupted={rc.interrupted} resumeWord={expected[cur]} /> : null}
             {/* the mic stays in the middle: the same number of tools on each side */}
             <Row justify="space-between" align="center">
-              <Tool icon="repeat" label={ar ? 'الآية' : 'Verse'} onPress={() => curAyah && rc.repeat(curAyah.offset, curAyah.offset + curAyah.words.length)} />
-              <MicPanel phase={rc.phase} onStart={rc.start} onPause={rc.pause} />
-              {fix ? <Tool icon="skip-forward" label={ar ? 'تخطَّ' : 'Skip'} onPress={() => nextFix(false)} />
-                : <Tool icon="refresh-ccw" label={ar ? 'من جديد' : 'Restart'} onPress={rc.restart} />}
+              <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-end' }}>
+                <Tool icon={playing !== null ? 'square' : 'volume-2'} label={playing !== null ? (ar ? 'إيقاف' : 'Stop') : (ar ? 'استمع' : 'Listen')} onPress={listen} />
+                <Tool icon="repeat" label={ar ? 'الآية' : 'Verse'} onPress={() => curAyah && rc.repeat(curAyah.offset, curAyah.offset + curAyah.words.length)} />
+              </View>
+              <MicPanel phase={rc.phase} onStart={startMic} onPause={rc.pause} />
+              <View style={{ flex: 1, flexDirection: 'row', justifyContent: 'flex-start' }}>
+                {fix ? <Tool icon="skip-forward" label={ar ? 'تخطَّ' : 'Skip'} onPress={() => nextFix(false)} />
+                  : <Tool icon="refresh-ccw" label={ar ? 'من جديد' : 'Restart'} onPress={() => { stopAudio(); rc.restart(); }} />}
+              </View>
             </Row>
           </View>
         </>
@@ -251,7 +297,7 @@ function SurahBar({ surah, page, juz, ar }: { surah: number; page: number; juz: 
 
 function Tool({ icon, label, onPress }: { icon: React.ComponentProps<typeof Feather>['name']; label: string; onPress: () => void }) {
   return (
-    <View style={{ alignItems: 'center', gap: 4, width: 76 }}>
+    <View style={{ alignItems: 'center', gap: 4, width: 62 }}>
       <IconBtn name={icon} onPress={onPress} />
       <T v="caption" muted>{label}</T>
     </View>

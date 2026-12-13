@@ -77,7 +77,7 @@ export default function Journey() {
       </View>
 
       <ScrollView ref={scroll} onLayout={(e) => setViewH(e.nativeEvent.layout.height)} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 140 }}>
-        <Roadmap days={stats.days} today={today} month={s.settings.hijri}
+        <Roadmap days={stats.days.filter((d) => d.day >= (s.firstDay || 1))} today={today} month={s.settings.hijri}
           onTodayY={(y) => { todayY.current = y; if (!scrolled.current) { scrolled.current = true; setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, y - viewH / 2), animated: false }), 50); } }}
           onPressDay={(d) => router.push(`/day/${d}`)} />
         {/* the map ends with the month: the next one starts from here */}

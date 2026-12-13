@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { AlignerState, AlignMode, RecitationAligner } from './align';
 import { makeRecognizer, Recognizer, RecognizerErrorCode, RecognizerId } from './recognizers';
 import { foldPlain } from './normalize';
+import { freshPart } from './transcript';
 
 export type Phase = 'idle' | 'starting' | 'listening' | 'paused' | 'error' | 'done';
 
 /** How long without any recognised speech before we call it an interruption. */
 const SILENCE_MS = 7000;
-/** Pause before listening again after the engine ends an utterance (kept tiny so no words are lost). */
-const RESTART_MS = 30;
+/**
+ * Pause before listening again after the engine ends an utterance. Kept tiny on phones so no words
+ * are lost; browsers (Safari especially) refuse a new session while the last one is still closing.
+ */
+const RESTART_MS = Platform.OS === 'web' ? 300 : 30;
+/** Errors that a new attempt cannot fix: everything else (network blips, a busy engine, silence) is retried. */
+const FATAL = new Set<RecognizerErrorCode>(['permission', 'language', 'unavailable']);
+/** Failed attempts in a row (with no speech heard in between) before the mic gives up and says why. */
+const MAX_RETRIES = 6;
 
 /**
  * Live recitation against a list of expected words.
@@ -21,6 +29,11 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   const want = useRef(false); // the user wants the mic on (we restart after engine timeouts)
   const silenceTimer = useRef<any>(null);
   const startTimer = useRef<any>(null);
+  const restartTimer = useRef<any>(null);
+  const failures = useRef(0); // failed attempts in a row
+  const lastError = useRef<RecognizerErrorCode | null>(null);
+  // words this engine session already sent as final: some browsers (Safari) repeat them at the start of every later result
+  const sessionWords = useRef<string[]>([]);
   const [view, setView] = useState<AlignerState>(aligner.current.state);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<RecognizerErrorCode | null>(null);
@@ -61,33 +74,57 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     const ok = await r.requestPermission();
     if (!ok) { setError('permission'); setPhase('error'); return; }
     want.current = true;
+    failures.current = 0;
     setPhase('starting');
+    let firstStart = true;
+    const giveUp = (code: RecognizerErrorCode) => {
+      want.current = false;
+      clearTimeout(restartTimer.current);
+      clearTimeout(startTimer.current);
+      r.abort();
+      setError(code);
+      setPhase('error');
+    };
+    // one place that starts the engine again (after it ends by itself, or after a passing error)
+    const restartSoon = () => {
+      clearTimeout(restartTimer.current);
+      if (!want.current || aligner.current.done) return;
+      // wait a little longer after each failure in a row
+      restartTimer.current = setTimeout(() => want.current && rec.current === r && startEngine(), RESTART_MS + failures.current * 400);
+    };
     const startEngine = () => {
       const from = aligner.current.state.cursor;
+      sessionWords.current = [];
       // some engines (e.g. a browser without access to its speech service) never start and never fail
       clearTimeout(startTimer.current);
       startTimer.current = setTimeout(() => {
         if (!want.current || rec.current !== r) return;
-        want.current = false;
+        if (firstStart) { giveUp('unavailable'); return; }
+        // a restart that hangs: try again rather than switching the mic off
+        failures.current++;
+        if (failures.current > MAX_RETRIES) { giveUp(lastError.current ?? 'unavailable'); return; }
         r.abort();
-        setError('unavailable');
-        setPhase('error');
+        restartSoon();
       }, 8000);
       r.start((e) => {
         // events from a recogniser that was replaced (provider switch) are ignored
         if (rec.current !== r) return;
         if (e.type !== 'start' && e.type !== 'end') clearTimeout(startTimer.current);
-        if (e.type === 'start') { clearTimeout(startTimer.current); setPhase('listening'); armSilence(); }
-        if (e.type === 'speech') { setInterrupted(false); armSilence(); }
+        if (e.type === 'start') { clearTimeout(startTimer.current); firstStart = false; setPhase('listening'); armSilence(); }
+        if (e.type === 'speech') { failures.current = 0; setInterrupted(false); armSilence(); }
         if (e.type === 'result') {
+          failures.current = 0;
           setInterrupted(false);
           armSilence();
-          setHeard(e.transcript);
-          let st = aligner.current.process(e.transcript, e.isFinal);
+          // drop what this session already finalised if the engine repeats it at the start
+          const { fresh, session } = freshPart(sessionWords.current, e.transcript, e.isFinal);
+          sessionWords.current = session;
+          setHeard(fresh);
+          let st = aligner.current.process(fresh, e.isFinal);
           // an interim result that already reaches the end with every word right is committed at once:
           // no waiting for the engine's final result (which can lag a second or more after the last word)
           const previewDone = !e.isFinal && st.cursor >= st.words.length && st.words.every((w) => w.status === 'correct' || w.status === 'revealed');
-          if (previewDone) st = aligner.current.process(e.transcript, true);
+          if (previewDone) st = aligner.current.process(fresh, true);
           setView({ ...st, words: st.words.map((w) => ({ ...w })) });
           const ev = st.events.at(-1);
           if (ev) setLastFeedback(ev);
@@ -98,15 +135,21 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
           }
         }
         if (e.type === 'error') {
-          // "no speech" and engine time-outs are normal pauses, not failures
-          if (e.code === 'no-speech' || e.code === 'aborted') { setInterrupted(true); return; }
-          setError(e.code);
-          setPhase('error');
-          want.current = false;
+          if (!want.current) return;
+          // a blocked mic or a missing language can't be fixed by trying again
+          if (FATAL.has(e.code)) { giveUp(e.code); return; }
+          // silence, time-outs, a busy engine, a network blip: keep listening (the 'end' that follows restarts it)
+          if (e.code !== 'no-speech' && e.code !== 'aborted') {
+            failures.current++;
+            lastError.current = e.code;
+            if (failures.current > MAX_RETRIES) { giveUp(e.code); return; }
+          }
+          setInterrupted(true);
+          restartSoon();
         }
         if (e.type === 'end') {
-          // engines stop after silence (especially Android); continue while the user wants to recite
-          if (want.current && !aligner.current.done) setTimeout(() => want.current && rec.current === r && startEngine(), RESTART_MS);
+          // engines stop after silence (especially Android and Safari); continue while the user wants to recite
+          if (want.current && !aligner.current.done) restartSoon();
           else setPhase((p) => (p === 'done' || p === 'error' ? p : 'paused'));
         }
       }, {
@@ -122,6 +165,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     want.current = false;
     clearTimeout(silenceTimer.current);
     clearTimeout(startTimer.current);
+    clearTimeout(restartTimer.current);
     rec.current.stop();
     setPhase((p) => (p === 'done' ? p : 'paused'));
     setInterrupted(false);
@@ -130,7 +174,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   // leaving the app pauses the microphone
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => { if (s !== 'active' && want.current) pause(); });
-    return () => { sub.remove(); want.current = false; clearTimeout(silenceTimer.current); rec.current.abort(); };
+    return () => { sub.remove(); want.current = false; clearTimeout(silenceTimer.current); clearTimeout(restartTimer.current); clearTimeout(startTimer.current); rec.current.abort(); };
   }, [pause]);
 
   const refresh = () => setView({ ...aligner.current.state, words: aligner.current.state.words.map((w) => ({ ...w })) });

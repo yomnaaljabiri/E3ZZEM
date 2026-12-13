@@ -115,3 +115,13 @@ describe('streak across Hijri months', () => {
   });
 });
 
+
+describe('joining in the middle of a month', () => {
+  it('days before the first day neither break the streak nor use freezes', () => {
+    // joined on day 12: days 1-11 are not part of the journey (the store marks them 'rest')
+    const days: LedgerDay[] = Array.from({ length: 30 }, (_, i) => (i < 11 ? 'rest' : i === 11 ? 'complete' : 'open'));
+    const lg = ledger(days, 13, [], [], { ...NO_CARRY, balance: MAX_FREEZES });
+    expect(lg.current).toBe(1);
+    expect(lg.balance).toBe(MAX_FREEZES);
+  });
+});

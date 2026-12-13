@@ -106,14 +106,23 @@ export default function Onboarding() {
 
   // the journey starts with the Hijri month we are in
   const [month] = useState(() => monthOf());
-  const preview = useMemo(() => generatePlan(goals, { days: month.length }), [goals, month]);
+  // a new account starts on today's day of the month (the demo keeps a history from day 1)
+  const [joinDay] = useState(() => Math.max(1, Math.min(month.length, Math.floor((Date.now() - new Date(month.start + 'T00:00:00').getTime()) / 86400e3) + 1)));
+  const startAt = seed ? 1 : joinDay;
+  const effGoals: Goals = useMemo(() => ({
+    ...goals,
+    reading: { ...goals.reading, startDay: Math.max(startAt, goals.reading.startDay ?? 1) },
+    memorization: { ...goals.memorization, startDay: Math.max(startAt, goals.memorization.startDay ?? 1) },
+  }), [goals, startAt]);
+  const preview = useMemo(() => generatePlan(effGoals, { days: month.length }), [effGoals, month]);
+  const previewDays = [startAt, startAt + 1, startAt + 2].filter((d) => d <= month.length);
   const uname = username.trim().toLowerCase().replace(/[^a-z0-9._]/g, '');
   const anyGoal = goals.reading.enabled || goals.memorization.enabled;
 
   const finish = () => {
     complete({
       profile: { name: name.trim() || 'Friend', username: uname || 'me', city, photo, phone: phoneE164 ?? undefined },
-      goals: { ...goals, memorization: { ...goals.memorization, days: month.length } }, seedDemo: seed, friends,
+      goals: { ...effGoals, memorization: { ...effGoals.memorization, days: month.length } }, seedDemo: seed, friends,
       settings: { city, country, calcMethod: method, ramadanStart: month.start, monthLength: month.length, hijri: { year: month.year, month: month.month } },
     });
     // people picked from the contacts get a friend request once the account exists
@@ -222,7 +231,7 @@ export default function Onboarding() {
     case 'goals':
       body = (
         <View style={{ gap: 14 }}>
-          <GoalEditor goals={goals} onChange={setGoals} monthDays={month.length} />
+          <GoalEditor goals={effGoals} onChange={setGoals} monthDays={month.length} />
         </View>
       );
       ctaDisabled = !anyGoal || (goals.memorization.enabled && !memoAyahs(goals).length);
@@ -261,7 +270,13 @@ export default function Onboarding() {
     case 'plan':
       body = (
         <View style={{ gap: 12 }}>
-          {[1, 2, 3].map((d) => {
+          {startAt > 1 ? (
+            <Card tone="soft" style={{ gap: 4 }}>
+              <T v="body" w="bold">{L(`Your journey starts today, on day ${startAt}`, `رحلتك بتبدأ اليوم، من اليوم ${startAt}`)}</T>
+              <T v="small" muted>{L('Your streak starts at 0, and you get 2 freezes to protect it.', 'الستريك بيبدأ من صفر، ومعك تجميدتين يحموه.')}</T>
+            </Card>
+          ) : null}
+          {previewDays.map((d) => {
             const p = preview[d - 1];
             return (
               <Card key={d} style={{ gap: 6 }}>
@@ -271,7 +286,7 @@ export default function Onboarding() {
               </Card>
             );
           })}
-          <T v="small" muted center>{L(`+ ${month.length - 3} more days. Coming days adjust to what you actually read and memorize.`, `+ ${month.length - 3} يوم كمان. الأيام الجاية بتتعدّل حسب اللي بتقرأه وبتحفظه فعلاً.`)}</T>
+          <T v="small" muted center>{L(`+ ${month.length - startAt + 1 - previewDays.length} more days. Coming days adjust to what you actually read and memorize.`, `+ ${month.length - startAt + 1 - previewDays.length} يوم كمان. الأيام الجاية بتتعدّل حسب اللي بتقرأه وبتحفظه فعلاً.`)}</T>
           {!isSupabaseConfigured ? (
             <Card tone="gold">
               <ToggleRow icon="play-circle" label={L('Explore with sample progress', 'استكشف ببيانات نموذجية')} sub={L('Demo mode: starts you on Day 12 with sample friends, moments and challenges. Turn off to start fresh.', 'وضع تجريبي: يبدأ من اليوم ١٢ مع أصدقاء ولحظات وتحديات نموذجية.')} value={seed} onChange={setSeed} />

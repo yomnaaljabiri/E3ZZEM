@@ -30,11 +30,12 @@ export const sync = {
   },
 
   /** The plan row also carries the month: its first day and its length decide the server's day numbers. */
-  async pushPlan(s: { goals: unknown; plan: unknown; settings: Pick<Settings, 'ramadanStart' | 'monthLength'> }) {
+  async pushPlan(s: { goals: unknown; plan: unknown; firstDay?: number; settings: Pick<Settings, 'ramadanStart' | 'monthLength'> }) {
     const id = await userId();
     if (!id || !supabase) return;
     const { error } = await supabase.from('quran_plans').upsert(
-      { user_id: id, goals: s.goals, schedule: s.plan, ramadan_start: s.settings.ramadanStart, month_length: s.settings.monthLength || 30 },
+      // first_day: the day this month's journey began (the server's streak ignores the days before it)
+      { user_id: id, goals: s.goals, schedule: s.plan, ramadan_start: s.settings.ramadanStart, month_length: s.settings.monthLength || 30, first_day: s.firstDay ?? 1 },
       { onConflict: 'user_id' },
     );
     log('plan', error);
@@ -113,7 +114,7 @@ export const sync = {
 // XP shown to friends is still derived server-side from daily_tasks.
 export type Snapshot = {
   goals: unknown; plan: unknown; progress: unknown; habitList: unknown; habitLog: unknown;
-  memory: unknown; sessions: unknown; settings: unknown; profile: unknown;
+  memory: unknown; sessions: unknown; settings: unknown; profile: unknown; firstDay?: number;
 };
 
 let snapTimer: ReturnType<typeof setTimeout> | null = null;

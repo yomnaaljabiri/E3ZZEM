@@ -14,7 +14,7 @@ import * as social from '../lib/social';
 import { sync } from '../lib/sync';
 import { newVerse, review as srsReview, Stage, VerseMemory } from '../lib/memorize/srs';
 import { pageOf } from '../lib/plan';
-import { canGift, FreezeGift, ledger, LedgerDay, monthCarry, NO_CARRY, spendDays, StreakCarry } from '../lib/streak';
+import { canGift, FreezeGift, ledger, LedgerDay, MAX_FREEZES, monthCarry, NO_CARRY, spendDays, StreakCarry } from '../lib/streak';
 import { contactHashes } from '../lib/contacts';
 
 // Saved state lives under the app's new name; saves made under the old name are read once and moved.
@@ -100,6 +100,8 @@ type State = {
   history: MonthRecord[];
   /** streak state handed over by the previous month (freezes held, chain, counters) */
   carry: StreakCarry;
+  /** first day of this month's journey: the day the user joined (1 from the next month on). Earlier days are not part of it. */
+  firstDay: number;
 
   // derived helpers
   currentDay: () => number;
@@ -219,11 +221,14 @@ const initial = () => ({
   milestones: {} as Record<string, number>,
   history: [] as MonthRecord[],
   carry: NO_CARRY as StreakCarry,
+  firstDay: 1,
 });
 
 /** complete / rest / frozen / open for each day of the month */
-function ledgerDaysOf(state: Pick<State, 'plan' | 'goals' | 'settings' | 'progress'>): LedgerDay[] {
+function ledgerDaysOf(state: Pick<State, 'plan' | 'goals' | 'settings' | 'progress' | 'firstDay'>): LedgerDay[] {
   return Array.from({ length: state.settings.monthLength || 30 }, (_, i) => {
+    // days before the user joined are not part of the journey: they neither add to nor break the streak
+    if (i + 1 < (state.firstDay || 1)) return 'rest';
     const p = state.progress[i + 1];
     const tasks = buildTasks(state.plan[i], state.goals, 'en');
     if (dayCompletion(tasks, p).complete) return 'complete';
@@ -267,6 +272,16 @@ export const useApp = create<State>()(
       completeOnboarding: ({ profile, goals, settings, seedDemo, friends }) => {
         const s = get();
         const mergedSettings = { ...s.settings, ...settings };
+        // A new account starts its journey today: today is its first level (keeping its day number),
+        // earlier days are not part of it, and the streak starts at 0 with two freezes in hand.
+        // The demo (sample progress) keeps a history from day 1.
+        const len = mergedSettings.monthLength || 30;
+        const firstDay = seedDemo ? 1 : Math.max(1, Math.min(len, computeCurrentDay(mergedSettings)));
+        goals = {
+          ...goals,
+          reading: { ...goals.reading, startDay: Math.max(firstDay, goals.reading.startDay ?? 1) },
+          memorization: { ...goals.memorization, startDay: Math.max(firstDay, goals.memorization.startDay ?? 1) },
+        };
         const plan = generatePlan(goals, { days: mergedSettings.monthLength });
         let progress: Record<number, DayProgress> = {};
         let xpLog: XpEntry[] = [];
@@ -293,6 +308,8 @@ export const useApp = create<State>()(
           profile: { ...s.profile, ...profile },
           goals,
           plan,
+          firstDay,
+          carry: seedDemo ? s.carry : { ...NO_CARRY, balance: MAX_FREEZES },
           settings: mergedSettings,
           progress,
           xpLog,
@@ -436,7 +453,7 @@ export const useApp = create<State>()(
         const startMs = new Date(target.start + 'T00:00:00').getTime();
         set({
           history: [...s.history, record].slice(-36),
-          carry, goals, plan, xpLog,
+          carry, goals, plan, xpLog, firstDay: 1,
           progress: {}, habitLog: {}, freezeGifts: [],
           challenges: s.challenges.filter((c) => c.createdAt >= startMs),
           settings: { ...s.settings, ramadanStart: target.start, monthLength: target.length, hijri: { year: target.year, month: target.month }, demoDay: demo ? 1 : null },
@@ -647,7 +664,7 @@ export const useApp = create<State>()(
         catch { return []; }
       },
       restoreSnapshot: (snap) => {
-        const keys = ['goals', 'plan', 'progress', 'habitList', 'habitLog', 'memory', 'sessions', 'milestones', 'history', 'carry'] as const;
+        const keys = ['goals', 'plan', 'progress', 'habitList', 'habitLog', 'memory', 'sessions', 'milestones', 'history', 'carry', 'firstDay'] as const;
         const patch: Record<string, any> = {};
         for (const k of keys) if (snap[k] != null) patch[k] = snap[k];
         if (snap.settings) patch.settings = cleanSettings({ ...get().settings, ...snap.settings });
@@ -657,7 +674,7 @@ export const useApp = create<State>()(
     }),
     {
       name: STORE_KEY,
-      version: 6,
+      version: 7,
       // older saved states get the new keys with safe defaults (progress is kept)
       migrate: (persisted: any) => {
         // v6: personal goals, notes, cheers, tafsir and the settings habit switches are gone
@@ -668,6 +685,8 @@ export const useApp = create<State>()(
         // v4: the journey is every Hijri month, not only Ramadan; v5: XP for extra pages/verses (settings.xp.extra)
         history: persisted?.history ?? [],
         carry: persisted?.carry ?? NO_CARRY,
+        // v7: the journey can start on the day the user joined
+        firstDay: persisted?.firstDay ?? 1,
         memory: persisted?.memory ?? {},
         sessions: persisted?.sessions ?? [],
         habitList: persisted?.habitList ?? [],
@@ -721,7 +740,7 @@ if (isSupabaseConfigured) {
     const s = useApp.getState();
     const { demoDay, ...settings } = s.settings as any; // simulated day stays on the device
     return { goals: s.goals, plan: s.plan, progress: s.progress, habitList: s.habitList, habitLog: s.habitLog, memory: s.memory, milestones: s.milestones,
-      sessions: s.sessions.slice(-200), settings, history: s.history, carry: s.carry, profile: { name: s.profile.name, username: s.profile.username, city: s.profile.city, phone: s.profile.phone } };
+      sessions: s.sessions.slice(-200), settings, history: s.history, carry: s.carry, firstDay: s.firstDay, profile: { name: s.profile.name, username: s.profile.username, city: s.profile.city, phone: s.profile.phone } };
   };
   useApp.subscribe((s, prev) => {
     if (!s.onboarded || s.demoMode) return;

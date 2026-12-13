@@ -93,8 +93,11 @@ function deviceRecognizer(): Recognizer {
           iosTaskHint: 'dictation',
         });
       } catch (e: any) {
-        onEvent({ type: 'error', code: 'unknown', message: String(e?.message ?? e) });
+        // usually "already started" while the last session is still closing: report it as a busy
+        // engine and end this attempt, so the caller tries again a moment later
         cleanup();
+        onEvent({ type: 'error', code: 'busy', message: String(e?.message ?? e) });
+        onEvent({ type: 'end' });
       }
     },
     stop() { try { mod()?.stop(); } catch { /* ignore */ } },

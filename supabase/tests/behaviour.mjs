@@ -19,6 +19,8 @@ for (const f of process.argv.slice(2)) {
   catch (e) { console.log('FAIL', f.split('/').pop(), e.message, e.position); process.exit(1); }
 }
 // behaviour checks (as table owner, RLS bypassed; testing the functions and triggers)
+// the freeze scenarios below start from 0 freezes (accounts made before new accounts got two)
+await db.exec(`alter table streak_state alter column carry_balance set default 0`);
 const as = (u) => db.exec(`select set_config('request.jwt.uid', '${u}', false)`);
 const q = async (s) => (await db.query(s)).rows;
 const [a] = await q(`insert into auth.users (email) values ('a@x.com') returning id`);
@@ -130,6 +132,20 @@ console.log('two extras after the level → +10 XP:', exAfter - exBefore === 10,
 try { await q(`insert into daily_tasks (user_id, ramadan_day, task_key, status, value) values ('${ex.id}', 1, 'extra:anything', 'completed', 1)`); console.log('bad extra key: BAD'); } catch (e) { console.log('malformed extra key refused:', /bad extra/.test(e.message)); }
 for (let p = 22; p < 60; p++) await q(`insert into daily_tasks (user_id, ramadan_day, task_key, status, value) values ('${ex.id}', 1, 'extra:reading:${p}', 'completed', 1)`);
 try { await q(`insert into daily_tasks (user_id, ramadan_day, task_key, status, value) values ('${ex.id}', 1, 'extra:reading:99', 'completed', 1)`); console.log('41st extra: BAD'); } catch (e) { console.log('41st extra of the day refused:', /limit/.test(e.message)); }
+// a new account joining on day 12: two freezes, today is its first level, days 1-11 are not part of it
+await db.exec(`alter table streak_state alter column carry_balance set default 2`);
+const [jn] = await q(`insert into auth.users (email) values ('jn@x.com') returning id`);
+await q(`insert into quran_plans (user_id, goals, schedule, ramadan_start, month_length, first_day) values ('${jn.id}', '{}', '[]', current_date - 11, 30, 12)`);
+await q(`insert into daily_tasks (user_id, ramadan_day, task_key, status, value) values ('${jn.id}', 12, 'reading', 'completed', 20)`);
+let js = (await q(`select current, freezes_left from streak_state where user_id='${jn.id}'`))[0];
+console.log('joined on day 12 → streak 1, both freezes kept:', js.current === 1 && js.freezes_left === 2);
+// the same without first_day: days 1-11 would count as missed and use up the freezes
+const [jo] = await q(`insert into auth.users (email) values ('jo@x.com') returning id`);
+await q(`insert into quran_plans (user_id, goals, schedule, ramadan_start, month_length) values ('${jo.id}', '{}', '[]', current_date - 11, 30)`);
+await q(`insert into daily_tasks (user_id, ramadan_day, task_key, status, value) values ('${jo.id}', 12, 'reading', 'completed', 20)`);
+js = (await q(`select current, freezes_left from streak_state where user_id='${jo.id}'`))[0];
+console.log('(without first_day the missed days 1-11 use both freezes:', js.freezes_left === 0, ')');
+try { await q(`update quran_plans set first_day = 0 where user_id='${jn.id}'`); console.log('first_day 0: BAD'); } catch { console.log('first_day out of range refused: true'); }
 // RLS on: count policies per table without one
 const noPol = await q(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and c.relrowsecurity and not exists (select 1 from pg_policies p where p.tablename=c.relname)`);
 const noRls = await q(`select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind='r' and not c.relrowsecurity`);

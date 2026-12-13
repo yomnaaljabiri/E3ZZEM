@@ -33,7 +33,9 @@ export function useStats() {
       tasksDone += Object.values(p?.tasks ?? {}).filter((t) => t.status === 'completed').length;
       if (c.complete) completedDays++;
       let state: DayState;
-      if (d > today) state = 'locked';
+      // before the user joined: not part of the journey (hidden on the map, a bridge for the streak)
+      if (d < (s.firstDay || 1)) state = 'rest';
+      else if (d > today) state = 'locked';
       else if (c.complete) state = 'complete';
       else if (p?.rest) state = 'rest';
       else if (p?.frozen) state = 'frozen';
@@ -94,5 +96,5 @@ export function useStats() {
         return { ...b, earned: earned.has(b.id), have, need };
       }), missedYesterday,
     };
-  }, [s.progress, s.plan, s.goals, s.settings, s.xpLog, s.challenges, s.freezeGifts, s.carry, s.history]);
+  }, [s.progress, s.plan, s.goals, s.settings, s.xpLog, s.challenges, s.freezeGifts, s.carry, s.history, s.firstDay]);
 }

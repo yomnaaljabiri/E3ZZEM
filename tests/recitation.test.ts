@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_MISSES, RecitationAligner } from '../src/lib/recitation/align';
+import { freshPart } from '../src/lib/recitation/transcript';
 import { foldPlain, foldWithAlif, similarity, tokenize, variantsOf } from '../src/lib/recitation/normalize';
 import { getAyah, getPageAyahs, splitWords, BASMALAH, hasBasmalahBefore, pageOfGlobal, globalOf, QURAN_TEXT_SHA256 } from '../src/lib/quranText';
 import { createHash } from 'node:crypto';
@@ -229,5 +230,31 @@ describe('memorization alignment', () => {
     expect(a.state.words[0].status).toBe('pending');
     a.process('قل هو الله احد', true);
     expect(a.summary().independent).toBe(3);
+  });
+});
+
+describe('repeated transcripts (Safari)', () => {
+  it('keeps only the new words when the engine repeats what it already finalised', () => {
+    let r = freshPart([], 'الحمد لله', true);
+    expect(r.fresh).toBe('الحمد لله');
+    r = freshPart(r.session, 'الحمد لله رب العالمين', false);
+    expect(tokenize(r.fresh)).toEqual(tokenize('رب العالمين'));
+  });
+  it('passes results through when the engine sends each phrase on its own (Chrome)', () => {
+    const r = freshPart(tokenize('الحمد لله'), 'رب العالمين', true);
+    expect(r.fresh).toBe('رب العالمين');
+    expect(r.session).toEqual(tokenize('الحمد لله رب العالمين'));
+  });
+  it('a repeated phrase that feeds the aligner twice is harmless', () => {
+    const fatiha2 = words(1, 2);
+    const a = new RecitationAligner(fatiha2, { mode: 'reading' });
+    let prev: string[] = [];
+    for (const [t, fin] of [['الحمد لله', true], ['الحمد لله رب', false], ['الحمد لله رب العالمين', true]] as const) {
+      const r = freshPart(prev, t, fin);
+      prev = r.session;
+      a.process(r.fresh, fin);
+    }
+    expect(a.done).toBe(true);
+    expect(a.summary().mistakes).toBe(0);
   });
 });

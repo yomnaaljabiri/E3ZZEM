@@ -163,7 +163,8 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
   const { t, rtl, lang } = useT();
   const ar = lang === 'ar';
   const ramadan = month.month === RAMADAN;
-  const len = days.length;
+  const count = days.length; // nodes on the map
+  const len = days[count - 1]?.day ?? count; // the month's length (the map may start after day 1)
   const milestones = [7, 14, 21, len];
   // Ramadan: a banner per ashra; any other month: one banner with its name
   const [w, setW] = useState(360);
@@ -175,7 +176,8 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
     let y = TOP;
     days.forEach((d, i) => {
       let banner: number | undefined;
-      if (d.day === 1 || (ramadan && (d.day === 11 || d.day === 21))) { banner = y; y += BANNER; }
+      // the map may start after day 1 (the day the user joined): the first node always gets a banner
+      if (i === 0 || (ramadan && (d.day === 11 || d.day === 21))) { banner = y; y += BANNER; }
       const size = milestones.includes(d.day) ? 80 : 68;
       const off = WAVE[i % WAVE.length] * amp * (rtl ? -1 : 1);
       pts.push({ x: cx + off, y: y + 40, day: d.day, size, banner });
@@ -184,8 +186,10 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
     return { pts, height: y + 40 };
   }, [days.length, w, rtl, ramadan]);
 
+  // index of a day on the map (the map may start after day 1)
+  const idxOf = (day: number) => Math.max(0, Math.min(count - 1, day - (days[0]?.day ?? 1)));
   useEffect(() => {
-    const p = layout.pts[Math.max(0, Math.min(len - 1, today - 1))];
+    const p = layout.pts[idxOf(today)];
     if (p && onTodayY) onTodayY(p.y);
   }, [layout, today]);
 
@@ -200,7 +204,7 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
     }
     return d;
   };
-  const reached = Math.max(0, Math.min(len - 1, today - 1));
+  const reached = today >= (days[0]?.day ?? 1) ? idxOf(today) : 0;
 
   const name = HIJRI_MONTHS[ar ? 'ar' : 'en'][month.month - 1];
   const note = MONTH_NOTE[month.month];
@@ -215,7 +219,7 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
   return (
     <View onLayout={(e) => setW(e.nativeEvent.layout.width)} style={{ height: layout.height, width: '100%' }}>
       <Svg width={w} height={layout.height} style={{ position: 'absolute' }}>
-        <Path d={path(0, len - 1)} stroke={th.locked} strokeWidth={10} fill="none" strokeLinecap="round" strokeDasharray="2 16" />
+        <Path d={path(0, count - 1)} stroke={th.locked} strokeWidth={10} fill="none" strokeLinecap="round" strokeDasharray="2 16" />
         {reached > 0 ? <Path d={path(0, reached)} stroke="#F7C873" strokeWidth={10} fill="none" strokeLinecap="round" opacity={0.9} /> : null}
       </Svg>
 
@@ -233,8 +237,9 @@ export function Roadmap({ days, today, month, onPressDay, onTodayY }: Props) {
       })}
 
       {/* Month banner (Ramadan: one per ashra) */}
-      {layout.pts.filter((p) => p.banner !== undefined).map((p, i) => {
-        const a = banners[i];
+      {layout.pts.filter((p) => p.banner !== undefined).map((p) => {
+        // Ramadan: the ashra the day belongs to; other months: the one month banner
+        const a = ramadan ? banners[p.day <= 10 ? 0 : p.day <= 20 ? 1 : 2] : banners[0];
         const active = today >= p.day;
         return (
           <View key={`b${p.day}`} style={{ position: 'absolute', top: p.banner! + 8, left: 0, right: 0, height: BANNER - 28, borderRadius: 22, overflow: 'hidden', backgroundColor: active ? palette.sky : th.surfaceAlt, padding: 18, justifyContent: 'center' }}>
