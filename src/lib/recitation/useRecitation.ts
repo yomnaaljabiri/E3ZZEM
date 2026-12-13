@@ -23,7 +23,16 @@ const MAX_RETRIES = 6;
  * Live recitation against a list of expected words.
  * Keeps the microphone session, the aligner and the UI state in one place.
  */
-export function useRecitation(expected: string[], mode: AlignMode, provider: RecognizerId) {
+export function useRecitation(expected: string[], mode: AlignMode, provider: RecognizerId, opts: {
+  /**
+   * Keep the mic on when a passage is finished, so the next passage (set by the caller) is heard
+   * without starting the mic again. Safari only lets a page start the mic from a tap: a mic started
+   * by the app on its own looks on but hears nothing.
+   */
+  stayOn?: boolean;
+} = {}) {
+  const stayOn = useRef(!!opts.stayOn);
+  useEffect(() => { stayOn.current = !!opts.stayOn; }, [opts.stayOn]);
   const aligner = useRef<RecitationAligner>(new RecitationAligner(expected, { mode }));
   const rec = useRef<Recognizer>(makeRecognizer(provider));
   const want = useRef(false); // the user wants the mic on (we restart after engine timeouts)
@@ -38,6 +47,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   const lastWords = useRef<string[]>([]);
   // each engine session gets a number; events from an older session are ignored
   const gen = useRef(0);
+  const beginning = useRef(false);
   const [view, setView] = useState<AlignerState>(aligner.current.state);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<RecognizerErrorCode | null>(null);
@@ -45,14 +55,25 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
   const [heard, setHeard] = useState('');
   const [lastFeedback, setLastFeedback] = useState<AlignerState['events'][number] | null>(null);
 
+  const armSilence = () => {
+    clearTimeout(silenceTimer.current);
+    silenceTimer.current = setTimeout(() => want.current && setInterrupted(true), SILENCE_MS);
+  };
+
   // new passage → new aligner
   const key = expected.join(' ') + mode;
   useEffect(() => {
     aligner.current = new RecitationAligner(expected, { mode });
     setView(aligner.current.state);
-    setPhase('idle');
     setHeard('');
     setLastFeedback(null);
+    setInterrupted(false);
+    if (want.current) {
+      // the mic is still on (stayOn): carry on with the new passage, skipping what was heard before it
+      sessionWords.current = lastWords.current;
+      setPhase('listening');
+      armSilence();
+    } else setPhase('idle');
   }, [key]);
 
   // provider switch
@@ -64,12 +85,14 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     setError(null);
   }, [provider]);
 
-  const armSilence = () => {
-    clearTimeout(silenceTimer.current);
-    silenceTimer.current = setTimeout(() => want.current && setInterrupted(true), SILENCE_MS);
-  };
 
   const begin = useCallback(async () => {
+    // already on, or a start is under way: never run two mic sessions at once
+    if (want.current || beginning.current) return;
+    beginning.current = true;
+    try { await beginNow(); } finally { beginning.current = false; }
+  }, [key, provider]);
+  const beginNow = async () => {
     setError(null);
     setInterrupted(false);
     const r = rec.current;
@@ -92,7 +115,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
     // one place that starts the engine again (after it ends by itself, or after a passing error)
     const restartSoon = () => {
       clearTimeout(restartTimer.current);
-      if (!want.current || aligner.current.done) return;
+      if (!want.current || (aligner.current.done && !stayOn.current)) return;
       // wait a little longer after each failure in a row
       restartTimer.current = setTimeout(() => want.current && rec.current === r && startEngine(), RESTART_MS + failures.current * 400);
     };
@@ -136,8 +159,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
           const ev = st.events.at(-1);
           if (ev) setLastFeedback(ev);
           if ((e.isFinal || previewDone) && aligner.current.done) {
-            want.current = false;
-            r.stop();
+            if (!stayOn.current) { want.current = false; r.stop(); }
             setPhase('done');
           }
         }
@@ -156,7 +178,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
         }
         if (e.type === 'end') {
           // engines stop after silence (especially Android and Safari); continue while the user wants to recite
-          if (want.current && !aligner.current.done) restartSoon();
+          if (want.current && (!aligner.current.done || stayOn.current)) restartSoon();
           else setPhase((p) => (p === 'done' || p === 'error' ? p : 'paused'));
         }
       }, {
@@ -166,7 +188,7 @@ export function useRecitation(expected: string[], mode: AlignMode, provider: Rec
       });
     };
     startEngine();
-  }, [key, provider]);
+  };
 
   const pause = useCallback(() => {
     want.current = false;

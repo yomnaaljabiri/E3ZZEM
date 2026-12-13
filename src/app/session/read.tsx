@@ -63,7 +63,8 @@ export default function ReadSession() {
     return [{ key: fixKey, surah: su, ayah: ay, words: splitWords(getAyah(su, ay).text), offset: 0 }];
   }, [pageFlow, fixKey]);
   const expected = useMemo(() => flow.flatMap((f) => f.words), [flow]);
-  const rc = useRecitation(expected, 'reading', provider);
+  // during the correction round the mic stays on from verse to verse (Safari can't restart it by itself)
+  const rc = useRecitation(expected, 'reading', provider, { stayOn: !!fix });
 
   // Listen: the reciter (Settings) reads from the current verse to the end of the page.
   // The mic is paused meanwhile, so it doesn't follow the reciter's voice.
@@ -140,7 +141,8 @@ export default function ReadSession() {
     if (!saved.current) finish();
   }, [rc.phase]);
   // each correction verse starts listening by itself
-  useEffect(() => { if (fixKey) rc.start(); }, [fixKey, fix?.keys.join()]);
+  // (started by the button's tap; this only covers a mic that is off, e.g. on phones)
+  useEffect(() => { if (fixKey && !rc.listening()) rc.start(); }, [fixKey, fix?.keys.join()]);
 
   const nextPage = (to?: number) => {
     const np = to ?? Math.min(604, page + 1);
@@ -217,7 +219,7 @@ export default function ReadSession() {
             <Card style={{ gap: 8, backgroundColor: palette.sand }}>
               <Row gap={8}><Feather name="edit-3" size={18} color={palette.goldText} /><T v="h3">{ar ? 'بدك تصوّب أخطاءك؟' : 'Want to correct your mistakes?'}</T></Row>
               <T v="small" muted>{ar ? `في ${toCorrect.length} ${toCorrect.length === 1 ? 'آية' : 'آيات'} فيها أخطاء. تقدر تعيدها من بدايتها، والأمر اختياري.` : `${toCorrect.length} verse${toCorrect.length > 1 ? 's have' : ' has'} mistakes. You can read them again from the start; it's up to you.`}</T>
-              <Button small icon="edit-3" title={ar ? 'صوّب أخطائي' : 'Correct my mistakes'} onPress={() => setFix({ keys: toCorrect, i: 0 })} />
+              <Button small icon="edit-3" title={ar ? 'صوّب أخطائي' : 'Correct my mistakes'} onPress={() => { setFix({ keys: toCorrect, i: 0 }); rc.start(); }} />
             </Card>
           ) : null}
           {fixedCount ? <T v="small" center c={th.success}>{ar ? `صوّبت ${fixedCount} ${fixedCount === 1 ? 'آية' : 'آيات'} ✓` : `You corrected ${fixedCount} verse${fixedCount > 1 ? 's' : ''} ✓`}</T> : null}
@@ -227,9 +229,9 @@ export default function ReadSession() {
               <QuranText size={22}>{result.mistakeIndexes.slice(0, 12).map((i) => expected[i]).join('  ·  ')}</QuranText>
             </Card>
           ) : null}
-          {counts && doneAfter < target ? <Button icon="arrow-left" title={ar ? 'الصفحة التالية' : 'Next page'} onPress={() => nextPage()} /> : null}
+          {counts && doneAfter < target ? <Button icon="arrow-left" title={ar ? 'الصفحة التالية' : 'Next page'} onPress={() => { nextPage(); rc.start(); }} /> : null}
           {nextExtra !== null && !(counts && doneAfter < target) ? (
-            <Button kind="gold" icon="plus-circle" title={ar ? `كمّل القراءة (+${s.settings.xp.extra ?? 5})` : `Keep reading (+${s.settings.xp.extra ?? 5})`} onPress={() => nextPage(nextExtra)} />
+            <Button kind="gold" icon="plus-circle" title={ar ? `كمّل القراءة (+${s.settings.xp.extra ?? 5})` : `Keep reading (+${s.settings.xp.extra ?? 5})`} onPress={() => { nextPage(nextExtra); rc.start(); }} />
           ) : null}
           <Button kind="outline" title={ar ? 'رجوع لليوم' : 'Back to the day'} onPress={() => router.back()} />
         </ScrollView>
