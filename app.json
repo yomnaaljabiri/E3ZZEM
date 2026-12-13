@@ -1,0 +1,118 @@
+{
+  "expo": {
+    "name": "E3ZZEM",
+    "slug": "e3zzem",
+    "scheme": "e3zzem",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.e3zzem.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "E3ZZEM يستخدم الكاميرا لتصوير لحظاتك ومشاركتها مع أصحابك. E3ZZEM uses your camera to take moments you share with friends.",
+        "NSContactsUsageDescription": "E3ZZEM يقارن أرقام جهات اتصالك (مشفّرة) ليقترح أصحابك الموجودين على التطبيق. E3ZZEM compares hashed numbers from your contacts to suggest friends already on the app.",
+        "NSPhotoLibraryUsageDescription": "E3ZZEM uses your photo library only when you choose a profile picture.",
+        "NSMicrophoneUsageDescription": "E3ZZEM يستمع لتلاوتك ليتابع الكلمات معك.",
+        "NSSpeechRecognitionUsageDescription": "E3ZZEM يحوّل تلاوتك إلى نص لمطابقتها مع الآيات."
+      }
+    },
+    "android": {
+      "package": "com.e3zzem.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFBF3",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": ["android.permission.WRITE_CONTACTS"]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "bundler": "metro"
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "asyncRoutes": false
+        }
+      ],
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFBF3"
+        }
+      ],
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": false,
+          "microphonePermission": false,
+          "photosPermission": "E3ZZEM uses your photo library only when you choose a profile picture."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "E3ZZEM يستخدم الكاميرا لتصوير لحظاتك ومشاركتها مع أصحابك. E3ZZEM uses your camera to take moments you share with friends.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "E3ZZEM يقارن أرقام جهات اتصالك (مشفّرة) ليقترح أصحابك الموجودين على التطبيق. E3ZZEM compares hashed numbers from your contacts to suggest friends already on the app."
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "E3ZZEM يستمع لتلاوتك ليتابع الكلمات معك. E3ZZEM listens to your recitation to follow along word by word.",
+          "speechRecognitionPermission": "E3ZZEM يحوّل تلاوتك إلى نص لمطابقتها مع الآيات. E3ZZEM turns your recitation into text to match it with the verses.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "E3ZZEM يستخدم الميكروفون لتسجيل التلاوة. E3ZZEM uses the microphone to record recitation."
+        }
+      ],
+      [
+        "expo-widgets",
+        {
+          "enableAndroid": true,
+          "widgets": [
+            {
+              "name": "HabitsWidget",
+              "displayName": "عادات E3ZZEM",
+              "description": "عادات اليوم، علّم عليها من الشاشة الرئيسية",
+              "ios": {
+                "supportedFamilies": [
+                  "systemSmall",
+                  "systemMedium",
+                  "systemLarge"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

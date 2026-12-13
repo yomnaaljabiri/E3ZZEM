@@ -1,0 +1,25 @@
+# Supabase CLI config (local dev: `supabase start`). For the hosted project, set the same
+# auth options in Dashboard → Authentication (see docs/EXTERNAL_REQUIREMENTS.md).
+project_id = "e3zzem"
+
+[auth]
+site_url = "http://localhost:8081"
+additional_redirect_urls = ["e3zzem://", "e3zzem://reset-password", "http://localhost:8081/reset-password"]
+# Same password rules as the app (src/lib/auth.ts): 8+ chars, upper, lower, digit
+minimum_password_length = 8
+password_requirements = "lower_upper_letters_digits"
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+secure_password_change = true
+double_confirm_changes = true
+
+[functions.purge-moments]
+verify_jwt = false   # called by pg_cron with its own secret header
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.quran-asr]
+verify_jwt = true
