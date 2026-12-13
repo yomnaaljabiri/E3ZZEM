@@ -1,0 +1,15 @@
+{
+  "name": "E3ZZEM",
+  "short_name": "E3ZZEM",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFBF3",
+  "theme_color": "#FFFBF3",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ]
+}

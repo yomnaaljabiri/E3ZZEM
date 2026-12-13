@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Share, View } from 'react-native';
+import { Platform, Share, View } from 'react-native';
 import { router } from 'expo-router';
 import { useTheme } from '../theme';
 import { useT } from '../i18n';
@@ -49,8 +49,13 @@ export default function AddFriends() {
         <Button kind="gold" small icon="share-2" title={copied ? (ar ? 'تمت المشاركة ✓' : 'Shared ✓') : (ar ? 'شارك رمز الدعوة' : 'Share invite code')} onPress={share} style={{ alignSelf: 'flex-start' }} />
       </Card>
 
-      <SectionTitle title={ar ? 'من جهات الاتصال' : 'From your contacts'} />
-      <ContactSuggestions load={s.contactSuggestions} isAdded={(f) => s.outgoing.includes(f.username)} onAdd={(f) => s.sendRequest(f)} />
+      {/* phone contacts exist only in the phone app, not in the browser */}
+      {Platform.OS !== 'web' ? (
+        <>
+          <SectionTitle title={ar ? 'من جهات الاتصال' : 'From your contacts'} />
+          <ContactSuggestions load={s.contactSuggestions} isAdded={(f) => s.outgoing.includes(f.username)} onAdd={(f) => s.sendRequest(f)} />
+        </>
+      ) : null}
 
       <SectionTitle title={ar ? 'عندك رمز دعوة؟' : 'Have an invite code?'} />
       <Row gap={8}>

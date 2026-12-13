@@ -14,8 +14,8 @@
         "NSCameraUsageDescription": "E3ZZEM يستخدم الكاميرا لتصوير لحظاتك ومشاركتها مع أصحابك. E3ZZEM uses your camera to take moments you share with friends.",
         "NSContactsUsageDescription": "E3ZZEM يقارن أرقام جهات اتصالك (مشفّرة) ليقترح أصحابك الموجودين على التطبيق. E3ZZEM compares hashed numbers from your contacts to suggest friends already on the app.",
         "NSPhotoLibraryUsageDescription": "E3ZZEM uses your photo library only when you choose a profile picture.",
-        "NSMicrophoneUsageDescription": "E3ZZEM يستمع لتلاوتك ليتابع الكلمات معك.",
-        "NSSpeechRecognitionUsageDescription": "E3ZZEM يحوّل تلاوتك إلى نص لمطابقتها مع الآيات."
+        "NSMicrophoneUsageDescription": "E3ZZEM يستمع لتلاوتك ليتابع الكلمات معك. E3ZZEM listens to your recitation to follow along word by word.",
+        "NSSpeechRecognitionUsageDescription": "E3ZZEM يحوّل تلاوتك إلى نص لمطابقتها مع الآيات. E3ZZEM turns your recitation into text to match it with the verses."
       }
     },
     "android": {
@@ -27,7 +27,18 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "blockedPermissions": ["android.permission.WRITE_CONTACTS"]
+      "blockedPermissions": [
+        "android.permission.WRITE_CONTACTS"
+      ],
+      "permissions": [
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -113,6 +124,32 @@
     ],
     "experiments": {
       "typedRoutes": false
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": false
+      },
+      "eas": {
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "targetName": "ExpoWidgetsTarget",
+                  "bundleIdentifier": "com.e3zzem.app.ExpoWidgetsTarget",
+                  "entitlements": {
+                    "com.apple.security.application-groups": [
+                      "group.com.e3zzem.app"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "projectId": "4fa796ee-4bb0-4130-b385-6213506fd622"
+      }
+    },
+    "owner": "yomnaaljabiri"
   }
 }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Share, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Share, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -239,7 +239,7 @@ export default function Onboarding() {
               </Pressable>
             </Row>
           </Card>
-          {isSupabaseConfigured ? (
+          {isSupabaseConfigured && Platform.OS !== 'web' ? (
             <ContactSuggestions load={findContacts} isAdded={(f) => found.some((x) => x.id === f.id)} onAdd={(f) => setFound((l) => [...l, f])} />
           ) : null}
           {!isSupabaseConfigured ? <T v="small" muted>{L('Sample people (demo mode)', 'أشخاص نموذجيون (وضع تجريبي)')}</T> : null}
