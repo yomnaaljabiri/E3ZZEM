@@ -11,6 +11,7 @@ import { getAyah, getPageAyahs, juzOfGlobal, splitWords } from '../../lib/quranT
 import { versesToCorrect } from '../../lib/recitation/corrections';
 import { SURAHS } from '../../data/surahs';
 import { useRecitation } from '../../lib/recitation/useRecitation';
+import { MAX_MISSES } from '../../lib/recitation/align';
 import { Button, Card, Header, IconBtn, ProgressBar, QuranText, Row, T, haptic } from '../../components/ui';
 import { WordFlow, FlowAyah } from '../../components/recitation/WordFlow';
 import { MicPanel, MicStatus, ProviderChips, errorText, feedbackText } from '../../components/recitation/MicPanel';
@@ -97,7 +98,8 @@ export default function ReadSession() {
 
   useEffect(() => {
     if (rc.phase !== 'done') return;
-    if (fix) { haptic('success'); nextFix(true); return; }
+    // a correction counts only if no word in the verse was left red
+    if (fix) { haptic('success'); nextFix(!rc.aligner.state.words.some((w) => w.failed)); return; }
     if (!saved.current) finish();
   }, [rc.phase]);
   // each correction verse starts listening by itself
@@ -149,9 +151,9 @@ export default function ReadSession() {
         <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
           <Card style={{ gap: 10 }}>
             <Row gap={10}><Feather name="target" size={18} color={palette.goldText} /><T v="h3">{ar ? 'هدف الجلسة' : 'Goal of this session'}</T></Row>
-            <T v="body">{ar ? `اقرأ صفحة ${toArabicDigits(page)} بصوت مسموع. سأتابع معك كلمة بكلمة: الأخضر صحيح، والأحمر يحتاج إعادة، والمظلل تجاوزته.` : `Read page ${page} aloud. I follow you word by word: green is right, red needs another try, shaded words were skipped.`}</T>
+            <T v="body">{ar ? `اقرأ صفحة ${toArabicDigits(page)} بصوت مسموع. سأتابع معك كلمة بكلمة: الأخضر صحيح. إذا غلطت بكلمة إلك ${toArabicDigits(MAX_MISSES)} محاولات، وإذا ما زبطت بتتعلّم بالأحمر وبنكمل، وبتقدر ترجعلها بالضغط عليها.` : `Read page ${page} aloud. I follow you word by word: green is right. A wrong word gets ${MAX_MISSES} tries; if it still doesn't work it turns red and we move on. Tap it to go back any time.`}</T>
             {extraCounts ? <T v="small" w="semibold" c={palette.goldText}>{ar ? `خلّصت ورد اليوم، وهاي صفحة زيادة: +${s.settings.xp.extra ?? 5} نقاط، وبتنحسب من ختمتك فبتخفف الأيام الجاية.${extrasToday ? ` (قرأت ${extrasToday} زيادة اليوم)` : ''}` : `Today's portion is done; this is an extra page: +${s.settings.xp.extra ?? 5} XP, and it counts toward your khatma so coming days get lighter.${extrasToday ? ` (${extrasToday} extra today)` : ''}`}</T> : null}
-            <T v="small" muted>{ar ? 'المحاولات بلا حدود ولا عقوبات. هذه أداة لمتابعة القراءة، وليست تصحيحاً للتجويد.' : 'Unlimited attempts, no penalties. This follows your reading; it does not assess tajweed.'}</T>
+            <T v="small" muted>{ar ? 'بدون عقوبات. هذه أداة لمتابعة القراءة، وليست تصحيحاً للتجويد.' : 'No penalties. This follows your reading; it does not assess tajweed.'}</T>
           </Card>
           {remoteReady ? (
             <>

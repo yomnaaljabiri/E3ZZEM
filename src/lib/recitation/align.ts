@@ -9,9 +9,11 @@
 //  - A word is marked correct only above CORRECT_AT similarity. Anything weaker
 //    is "uncertain" and the position does not advance.
 //  - Nothing is ever treated as correct just because speech was detected.
-//  - The position never moves past a word that was not recited correctly: a
-//    mistake stays open until the word is read right (no skipping ahead), in
-//    reading as in memorization.
+//  - Memorization: the position never moves past a word that was not recited
+//    correctly; a mistake stays open until the word is read right.
+//  - Reading: a word gets MAX_MISSES tries. If it is still not right, it is
+//    marked red (status 'wrong', failed) and the position catches up with the
+//    reader. Tapping the word goes back to it with fresh tries.
 
 import { similarity, tokenize, variantsOf } from './normalize';
 
@@ -26,14 +28,22 @@ export type WordState = {
   attempts: number;
   /** the user needed a hint (first letter) or a manual reveal for this word */
   assisted: boolean;
+  /** misses since the reader last came to this word (reset when going back to it) */
+  misses?: number;
+  /** reading: still wrong after all its tries, so the reader moved on (shown red) */
+  failed?: boolean;
 };
+
+/** Reading: tries a word gets before it is marked red and the reader moves on. */
+export const MAX_MISSES = 3;
 
 export type AlignEvent =
   | { type: 'correct'; index: number }
   | { type: 'skipped'; indexes: number[] }
   | { type: 'repeat'; index: number }
-  | { type: 'wrong'; index: number; heard: string }
-  | { type: 'uncertain'; index: number; heard: string; score: number };
+  | { type: 'wrong'; index: number; heard: string; left?: number }
+  | { type: 'uncertain'; index: number; heard: string; score: number; left?: number }
+  | { type: 'missed'; index: number };
 
 export type AlignerOptions = {
   mode: AlignMode;
@@ -43,6 +53,8 @@ export type AlignerOptions = {
   uncertainAt?: number;
   /** how far ahead (in words) a reader may jump past unread words; 0 (default) = never, a mistake must be fixed first */
   lookahead?: number;
+  /** reading: tries before a word is given up on (default MAX_MISSES); memorization never gives up */
+  maxMisses?: number;
 };
 
 export type AlignerState = {
@@ -70,6 +82,7 @@ export class RecitationAligner {
       correctAt: options.correctAt ?? 0.8,
       uncertainAt: options.uncertainAt ?? 0.55,
       lookahead: options.mode === 'memorization' ? 0 : options.lookahead ?? 0,
+      maxMisses: options.mode === 'memorization' ? Infinity : options.maxMisses ?? MAX_MISSES,
     };
     this.committed = {
       words: expectedWords.map(() => ({ status: 'pending', attempts: 0, assisted: false })),
@@ -97,14 +110,42 @@ export class RecitationAligner {
   }
 
   private alignTokens(st: AlignerState, tokens: string[]): AlignerState {
-    const { correctAt, uncertainAt, lookahead, mode } = this.opts;
+    const { correctAt, uncertainAt, lookahead, mode, maxMisses } = this.opts;
     const n = this.expected.length;
     const score = (tok: string, idx: number) => (idx < n ? similarity(tok, this.vars[idx]) : 0);
     const scoreJoined = (tok: string, idx: number) => (idx + 1 < n ? similarity(tok, this.vars[idx].map((v, k) => v + (this.vars[idx + 1][k] ?? this.vars[idx + 1][0]))) : 0);
 
+    // the first token of this utterance that matched a later word while stuck on the cursor:
+    // when the word is given up, the reader is already there, so alignment resumes from it
+    let stuckOn = -1;
+    let firstJump: { t: number; k: number } | null = null;
+    // one more miss on word i; true when it has used all its tries
+    const miss = (i: number, tok: string, kind: 'wrong' | 'uncertain', s0: number) => {
+      const w = st.words[i];
+      if (w.status !== 'revealed') w.status = kind;
+      w.heard = tok; w.attempts++; w.misses = (w.misses ?? 0) + 1;
+      const left = Number.isFinite(maxMisses) ? Math.max(0, maxMisses - w.misses) : undefined;
+      st.events.push(kind === 'wrong' ? { type: 'wrong', index: i, heard: tok, left } : { type: 'uncertain', index: i, heard: tok, score: s0, left });
+      return w.misses >= maxMisses;
+    };
+    // give up on word i (and the words the reader jumped over); returns the token to continue from
+    const giveUp = (i: number, t: number) => {
+      const upto = firstJump ? i + firstJump.k : i + 1;
+      for (let q = i; q < upto; q++) {
+        const w = st.words[q];
+        if (w.status === 'correct' || w.status === 'revealed') continue;
+        w.status = 'wrong'; w.failed = true;
+        st.events.push({ type: 'missed', index: q });
+      }
+      st.cursor = upto;
+      this.skipClosed(st);
+      return firstJump ? firstJump.t : t + 1;
+    };
+
     let t = 0;
     while (t < tokens.length) {
       const i = st.cursor;
+      if (i !== stuckOn) { stuckOn = i; firstJump = null; }
       if (i >= n) {
         // reading past the end: treat as repetition of the last words
         st.repeats++;
@@ -146,31 +187,21 @@ export class RecitationAligner {
         continue;
       }
       if (jump > 0) {
-        // The word was left out: flag it and stay on it until it is recited (in memorization it stays hidden).
-        const w = st.words[i];
-        w.status = 'wrong'; w.heard = tok; w.attempts++;
-        st.events.push({ type: 'wrong', index: i, heard: tok });
-        t++;
+        // The word was left out: flag it and stay on it (in memorization it stays hidden).
+        // In reading, once its tries are used up it turns red and the reader moves on.
+        if (!firstJump) firstJump = { t, k: jump };
+        t = miss(i, tok, 'wrong', s0) ? giveUp(i, t) : t + 1;
         continue;
       }
 
       // 6. close but not confident enough → uncertain, do not advance
       if (s0 >= uncertainAt) {
-        const w = st.words[i];
-        if (w.status !== 'revealed') w.status = 'uncertain';
-        w.heard = tok; w.attempts++;
-        st.events.push({ type: 'uncertain', index: i, heard: tok, score: s0 });
-        t++;
+        t = miss(i, tok, 'uncertain', s0) ? giveUp(i, t) : t + 1;
         continue;
       }
 
       // 7. a substitution (a different word) – ignore stray very short sounds
-      if (tok.length >= 2) {
-        const w = st.words[i];
-        if (w.status !== 'revealed') w.status = 'wrong';
-        w.heard = tok; w.attempts++;
-        st.events.push({ type: 'wrong', index: i, heard: tok });
-      }
+      if (tok.length >= 2 && miss(i, tok, 'wrong', s0)) { t = giveUp(i, t); continue; }
       t++;
     }
     return st;
@@ -181,18 +212,30 @@ export class RecitationAligner {
     w.status = w.status === 'revealed' ? 'revealed' : 'correct';
     w.attempts++;
     w.heard = undefined;
+    w.failed = false;
+    w.misses = 0;
     st.events.push({ type: 'correct', index: idx });
     // the position moves past this word; skipped words behind it stay marked
     st.cursor = Math.max(st.cursor, idx + 1);
-    if (!afterSkip) {
-      // advance over any words already confirmed earlier (e.g. after retrying a skipped word)
-      while (st.cursor < st.words.length && (st.words[st.cursor].status === 'correct' || st.words[st.cursor].status === 'revealed')) st.cursor++;
-    }
+    // advance over any words already done earlier (e.g. after retrying a skipped or red word)
+    if (!afterSkip) this.skipClosed(st);
+  }
+
+  /**
+   * Moves the cursor over words already right or revealed. It stops at a red word, so a reader
+   * who went back can fix a run of red words in one go; a red word whose tries are used up turns
+   * red again at the next miss, so a reader who just carries on is never held there.
+   */
+  private skipClosed(st: AlignerState) {
+    while (st.cursor < st.words.length && ['correct', 'revealed'].includes(st.words[st.cursor].status)) st.cursor++;
   }
 
   /** Go back to a word (retry a skipped/wrong word, repeat a verse, restart). */
   moveTo(index: number) {
     const i = Math.max(0, Math.min(index, this.expected.length));
+    // going back to a word gives it fresh tries
+    const w = this.committed.words[i];
+    if (w) w.misses = 0;
     this.committed.cursor = i;
     this.anchor = i;
   }

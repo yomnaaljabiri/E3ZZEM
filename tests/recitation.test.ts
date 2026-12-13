@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RecitationAligner } from '../src/lib/recitation/align';
+import { MAX_MISSES, RecitationAligner } from '../src/lib/recitation/align';
 import { foldPlain, foldWithAlif, similarity, tokenize, variantsOf } from '../src/lib/recitation/normalize';
 import { getAyah, getPageAyahs, splitWords, BASMALAH, hasBasmalahBefore, pageOfGlobal, globalOf, QURAN_TEXT_SHA256 } from '../src/lib/quranText';
 import { createHash } from 'node:crypto';
@@ -67,13 +67,14 @@ describe('reading alignment', () => {
     expect(a.done).toBe(true);
   });
 
-  it('stays on a left-out word until it is read correctly', () => {
+  it('stays on a left-out word while it still has tries', () => {
     const w = words(2, 255);
     const a = new RecitationAligner(w, { mode: 'reading' });
-    // leaves out "لَآ إِلَٰهَ": the position stays on لَآ, nothing after it is accepted
-    a.process('الله الا هو الحي القيوم', true);
+    // leaves out "لَآ إِلَٰهَ": the position stays on لَآ, nothing after it is accepted yet
+    a.process('الله الا', true);
     expect(a.state.words[0].status).toBe('correct');
     expect(a.state.words[1].status).toBe('wrong');
+    expect(a.state.words[1].failed).toBeFalsy();
     expect(a.state.cursor).toBe(1);
     expect(a.state.words.slice(2).every((x) => x.status === 'pending')).toBe(true);
     // reading it right releases it, and the passage continues from there
@@ -81,6 +82,46 @@ describe('reading alignment', () => {
     expect(a.state.words[1].status).toBe('correct');
     expect(a.state.cursor).toBe(7);
     expect(a.summary().mistakeIndexes).toContain(1);
+  });
+
+  it(`after ${MAX_MISSES} tries a left-out word turns red and the reader moves on`, () => {
+    const w = words(2, 255);
+    const a = new RecitationAligner(w, { mode: 'reading' });
+    a.process('الله الا هو الحي القيوم', true);
+    const st = a.state.words;
+    expect(st[1].status).toBe('wrong');
+    expect(st[1].failed).toBe(true);
+    expect(st[2].failed).toBe(true);
+    expect(st.slice(3, 7).every((x) => x.status === 'correct')).toBe(true);
+    expect(a.state.cursor).toBe(7); // caught up with the reader
+    expect(a.summary().mistakeIndexes).toEqual(expect.arrayContaining([1, 2]));
+    // the reader can still go back to the red words with fresh tries
+    a.moveTo(1);
+    a.process('لا اله', true);
+    expect(a.state.words[1].status).toBe('correct');
+    expect(a.state.words[2].status).toBe('correct');
+    expect(a.state.cursor).toBe(7);
+  });
+
+  it(`a word said wrong ${MAX_MISSES} times turns red and the next one opens`, () => {
+    const a = new RecitationAligner(fatiha2, { mode: 'reading' });
+    a.process('الحمد لله سبحان', true);
+    for (let k = 1; k < MAX_MISSES; k++) {
+      expect(a.state.cursor).toBe(2);
+      a.process('سبحان', true);
+    }
+    expect(a.state.words[2].status).toBe('wrong');
+    expect(a.state.words[2].failed).toBe(true);
+    expect(a.state.cursor).toBe(3);
+        a.process('العالمين', true);
+    expect(a.done).toBe(true);
+  });
+
+  it('memorization never gives up on a word', () => {
+    const a = new RecitationAligner(fatiha2, { mode: 'memorization' });
+    for (let k = 0; k < MAX_MISSES + 3; k++) a.process(k ? 'سبحان' : 'الحمد لله سبحان', true);
+    expect(a.state.cursor).toBe(2);
+    expect(a.state.words[2].failed).toBeFalsy();
   });
 
   it('with skipping switched on, marks skipped words and keeps them open', () => {

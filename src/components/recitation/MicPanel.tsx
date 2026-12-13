@@ -25,9 +25,12 @@ export function errorText(code: RecognizerErrorCode | null, ar: boolean) {
 export function feedbackText(ev: AlignEvent | null, words: string[], ar: boolean, mode: 'reading' | 'memorization') {
   if (!ev) return null;
   const w = (i: number) => (mode === 'memorization' ? (ar ? 'الكلمة الحالية' : 'the current word') : `«${words[i]}»`);
+  // reading: how many tries this word has left before it is marked red
+  const tries = (left?: number) => (left === undefined ? '' : left === 1 ? (ar ? ' (آخر محاولة)' : ' (last try)') : ar ? ` (باقي ${left} محاولات)` : ` (${left} tries left)`);
   switch (ev.type) {
-    case 'wrong': return { tone: 'bad', text: mode === 'memorization' ? (ar ? `سمعت «${ev.heard}» وليست هي. حاول مرة أخرى، الكلمة ما زالت مخفية.` : `I heard «${ev.heard}», that isn't it. Try again; the word stays hidden.`) : (ar ? `سمعت «${ev.heard}» بدل ${w(ev.index)}. أعِدها.` : `I heard «${ev.heard}» instead of ${w(ev.index)}. Say it again.`) };
-    case 'uncertain': return { tone: 'warn', text: ar ? `لم أتأكد من ${w(ev.index)}. أعِدها بوضوح.` : `I wasn't sure about ${w(ev.index)}. Say it again clearly.` };
+    case 'wrong': return { tone: 'bad', text: mode === 'memorization' ? (ar ? `سمعت «${ev.heard}» وليست هي. حاول مرة أخرى، الكلمة ما زالت مخفية.` : `I heard «${ev.heard}», that isn't it. Try again; the word stays hidden.`) : (ar ? `سمعت «${ev.heard}» بدل ${w(ev.index)}. أعِدها.${tries(ev.left)}` : `I heard «${ev.heard}» instead of ${w(ev.index)}. Say it again.${tries(ev.left)}`) };
+    case 'uncertain': return { tone: 'warn', text: ar ? `لم أتأكد من ${w(ev.index)}. أعِدها بوضوح.${tries(ev.left)}` : `I wasn't sure about ${w(ev.index)}. Say it again clearly.${tries(ev.left)}` };
+    case 'missed': return { tone: 'bad', text: ar ? `${w(ev.index)} ما زبطت، علّمتها بالأحمر. كمّل، وبتقدر ترجعلها بالضغط عليها.` : `${w(ev.index)} didn't work out; it's marked red. Keep going, and tap it to go back any time.` };
     case 'skipped': return { tone: 'warn', text: ar ? `تجاوزتَ ${ev.indexes.length === 1 ? 'كلمة' : `${ev.indexes.length} كلمات`}. هي مظللة، ارجع لها متى شئت.` : `You skipped ${ev.indexes.length} word${ev.indexes.length > 1 ? 's' : ''}. They're marked; go back any time.` };
     case 'repeat': return { tone: 'ok', text: ar ? 'كرّرتَ كلمة، لا بأس.' : 'You repeated a word, no problem.' };
     default: return null;
